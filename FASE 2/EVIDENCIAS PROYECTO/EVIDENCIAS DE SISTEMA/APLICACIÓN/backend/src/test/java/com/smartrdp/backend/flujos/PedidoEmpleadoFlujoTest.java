@@ -171,4 +171,33 @@ class PedidoEmpleadoFlujoTest extends FlujoBase {
                 objeto("empleadoId", beto.id(), "password", ana.clave()));
         assertThat(cruzada.estado()).isEqualTo(422);
     }
+
+    @Test
+    @DisplayName("HU-80 Un pedido solo puede pedir lo que la bandeja luego puede aprobar: hasta 1.000.000 por producto")
+    void pedidoRespetaElMaximoPorProductoDeLaAprobacion() {
+        Cuenta empleado = crearEmpleado();
+        Cuenta bodeguero = crearBodeguero();
+        var producto = crearProducto(false);
+        entrada(producto.id(), 1_000_000, null, "LA-" + unico()).esperando(201);
+        entrada(producto.id(), 1, null, "LB-" + unico()).esperando(201);
+
+        // Hay existencias para 1.000.001, pero ese pedido no se podría aprobar completo: se rechaza al crearlo.
+        assertThat(pedir(empleado, item(producto.id(), 1_000_001)).estado()).isEqualTo(400);
+
+        // El máximo sí se acepta, y la bandeja lo puede aprobar con lo que envía Angular (todas las cantidades).
+        long pedido = pedirOk(empleado, producto.id(), 1_000_000);
+        aprobar(bodeguero, pedido, item(producto.id(), 1_000_000)).esperando(200);
+    }
+
+    @Test
+    @DisplayName("HU-80 Un pedido tiene el mismo máximo de líneas que la aprobación (200)")
+    void pedidoRespetaElMaximoDeLineasDeLaAprobacion() {
+        Cuenta empleado = crearEmpleado();
+        var producto = productoConStock(500);
+
+        var respuesta = post("/api/publico/solicitudes", null, objeto("empleadoId", empleado.id(),
+                "password", empleado.clave(), "items", java.util.Collections.nCopies(201, item(producto.id(), 1))));
+
+        assertThat(respuesta.estado()).isEqualTo(400);
+    }
 }
