@@ -70,6 +70,7 @@ public class UsuarioAdminService {
             }
             validarLargoPassword(password);
             usuario.setPassword(passwordEncoder.encode(password));
+            usuario.cerrarSesiones();
         }
         usuario.setNombre(nombre);
         usuario.setEmail(email);
@@ -79,7 +80,9 @@ public class UsuarioAdminService {
 
     @Transactional
     public void desactivar(Long id) {
-        buscar(id).setActivo(false);
+        Usuario usuario = buscar(id);
+        usuario.setActivo(false);
+        usuario.cerrarSesiones();
     }
 
     @Transactional

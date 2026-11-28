@@ -14,6 +14,8 @@ import java.util.Date;
 @RequiredArgsConstructor
 public class JwtTokenProvider {
 
+    private static final String VERSION_SESION = "v";
+
     private final JwtProperties jwtProperties;
 
     private SecretKey getKey() {
@@ -22,11 +24,12 @@ public class JwtTokenProvider {
     }
 
     /** El sujeto del token es el id del usuario: el correo puede cambiar o pasar a otra persona, el id no. */
-    public String generateToken(Long usuarioId) {
+    public String generateToken(Long usuarioId, int versionSesion) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + jwtProperties.getExpirationMs());
         return Jwts.builder()
                 .subject(String.valueOf(usuarioId))
+                .claim(VERSION_SESION, versionSesion)
                 .issuedAt(now)
                 .expiration(expiry)
                 .signWith(getKey())
@@ -37,6 +40,7 @@ public class JwtTokenProvider {
         try {
             Jwts.parser().verifyWith(getKey()).build().parseSignedClaims(token);
             getUsuarioId(token);
+            getVersionSesion(token);
             return true;
         } catch (JwtException | IllegalArgumentException e) {
             return false;
@@ -52,5 +56,17 @@ public class JwtTokenProvider {
                 .getPayload()
                 .getSubject();
         return Long.valueOf(sujeto);
+    }
+
+    /** Un token sin versión (anterior a la revocación de sesiones) no es válido. */
+    public int getVersionSesion(String token) {
+        Integer version = Jwts.parser()
+                .verifyWith(getKey())
+                .build()
+                .parseSignedClaims(token)
+                .getPayload()
+                .get(VERSION_SESION, Integer.class);
+        if (version == null) throw new JwtException("El token no trae versión de sesión.");
+        return version;
     }
 }

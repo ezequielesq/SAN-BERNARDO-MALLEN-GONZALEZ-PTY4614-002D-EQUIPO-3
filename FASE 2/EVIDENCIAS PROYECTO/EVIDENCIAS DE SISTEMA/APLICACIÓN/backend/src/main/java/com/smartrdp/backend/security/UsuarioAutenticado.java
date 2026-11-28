@@ -9,13 +9,20 @@ import java.util.Collection;
 public class UsuarioAutenticado extends User {
 
     private final Long id;
+    private final int versionSesion;
 
-    public UsuarioAutenticado(Long id, String email, String password, Collection<? extends GrantedAuthority> authorities) {
+    public UsuarioAutenticado(Long id, int versionSesion, String email, String password,
+                              Collection<? extends GrantedAuthority> authorities) {
         super(email, password, authorities);
         this.id = id;
+        this.versionSesion = versionSesion;
     }
 
     public Long getId() {
         return id;
+    }
+
+    public int getVersionSesion() {
+        return versionSesion;
     }
 }

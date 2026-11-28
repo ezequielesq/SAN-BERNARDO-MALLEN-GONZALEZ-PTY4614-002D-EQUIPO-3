@@ -32,6 +32,7 @@ public class UserDetailsServiceImpl implements UserDetailsService {
     private static UsuarioAutenticado aPrincipal(Usuario usuario) {
         return new UsuarioAutenticado(
                 usuario.getId(),
+                usuario.getVersionSesion(),
                 usuario.getEmail(),
                 usuario.getPassword(),
                 List.of(new SimpleGrantedAuthority("ROLE_" + usuario.getRol().getCodigo())));

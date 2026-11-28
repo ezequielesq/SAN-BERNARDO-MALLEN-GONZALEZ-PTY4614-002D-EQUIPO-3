@@ -34,6 +34,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (jwtTokenProvider.validateToken(token)) {
             try {
                 var userDetails = userDetailsService.cargarPorId(jwtTokenProvider.getUsuarioId(token));
+                if (userDetails.getVersionSesion() != jwtTokenProvider.getVersionSesion(token)) {
+                    // Contraseña cambiada o cuenta desactivada después de emitirse el token: sesión revocada.
+                    chain.doFilter(request, response);
+                    return;
+                }
                 var auth = new UsernamePasswordAuthenticationToken(
                         userDetails, null, userDetails.getAuthorities());
                 auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));

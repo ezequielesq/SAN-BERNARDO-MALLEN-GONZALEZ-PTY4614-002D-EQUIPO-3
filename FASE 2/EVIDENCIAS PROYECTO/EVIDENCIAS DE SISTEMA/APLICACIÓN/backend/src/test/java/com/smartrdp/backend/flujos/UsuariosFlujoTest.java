@@ -226,6 +226,38 @@ class UsuariosFlujoTest extends FlujoBase {
         assertThat(trazabilidad.get(0).path("usuarioEmail").asText()).isEqualTo(nuevoCorreo);
     }
 
+    @Test
+    @DisplayName("Seguridad: cambiar la contraseña cierra las sesiones abiertas, pero editar otros datos no")
+    void cambiarLaContrasenaCierraLasSesionesAbiertas() {
+        Cuenta bodeguero = crearBodeguero();
+
+        // Editar solo el nombre no toca la sesión.
+        put("/api/usuarios/" + bodeguero.id(), tokenAdmin(), objeto("nombre", "Otro nombre " + unico(),
+                "email", bodeguero.email(), "rol", "BODEGUERO")).esperando(200);
+        get("/api/productos", bodeguero.token()).esperando(200);
+
+        put("/api/usuarios/" + bodeguero.id(), tokenAdmin(), objeto("nombre", bodeguero.nombre(),
+                "email", bodeguero.email(), "rol", "BODEGUERO", "password", "nueva-clave-1")).esperando(200);
+
+        assertThat(get("/api/productos", bodeguero.token()).estado()).isEqualTo(401);
+        String nuevo = iniciarSesion(bodeguero.email(), "nueva-clave-1").esperando(200).json().path("token").asText();
+        get("/api/productos", nuevo).esperando(200);
+    }
+
+    @Test
+    @DisplayName("Seguridad: desactivar y reactivar a un usuario no devuelve la validez a su sesión anterior")
+    void reactivarNoDevuelveLaSesionAnterior() {
+        Cuenta bodeguero = crearBodeguero();
+
+        delete("/api/usuarios/" + bodeguero.id(), tokenAdmin()).esperando(204);
+        assertThat(get("/api/productos", bodeguero.token()).estado()).isEqualTo(401);
+        put("/api/usuarios/" + bodeguero.id() + "/reactivar", tokenAdmin(), null).esperando(204);
+
+        assertThat(get("/api/productos", bodeguero.token()).estado()).isEqualTo(401);
+        String nuevo = iniciarSesion(bodeguero.email(), bodeguero.clave()).esperando(200).json().path("token").asText();
+        get("/api/productos", nuevo).esperando(200);
+    }
+
     private static JsonNode usuarioPorId(JsonNode lista, long id) {
         for (JsonNode u : lista) {
             if (u.path("id").asLong() == id) return u;

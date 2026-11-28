@@ -36,7 +36,7 @@ public class UsuarioService {
                 new UsernamePasswordAuthenticationToken(request.email(), request.password()));
         limitador.liberar(clave);
         var usuario = usuarioRepository.findByEmailAndActivoTrue(request.email()).orElseThrow();
-        var token = jwtTokenProvider.generateToken(usuario.getId());
+        var token = jwtTokenProvider.generateToken(usuario.getId(), usuario.getVersionSesion());
         return new LoginResponse(token, usuario.getEmail(), usuario.getNombre(), usuario.getRol().getCodigo());
     }
 }
