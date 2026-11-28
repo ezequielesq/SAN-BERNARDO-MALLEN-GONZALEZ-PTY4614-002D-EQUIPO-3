@@ -6,7 +6,6 @@ import com.smartrdp.backend.security.LimitadorIntentos;
 import com.smartrdp.backend.usuario.dto.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.*;
-import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -19,7 +18,6 @@ public class UsuarioService {
     private final UsuarioRepository usuarioRepository;
     private final AuthenticationManager authenticationManager;
     private final JwtTokenProvider jwtTokenProvider;
-    private final UserDetailsService userDetailsService;
     private final LimitadorIntentos<String> limitador =
             new LimitadorIntentos<>(5, Duration.ofMinutes(5), Duration.ofMinutes(15));
 
@@ -38,8 +36,7 @@ public class UsuarioService {
                 new UsernamePasswordAuthenticationToken(request.email(), request.password()));
         limitador.liberar(clave);
         var usuario = usuarioRepository.findByEmailAndActivoTrue(request.email()).orElseThrow();
-        var userDetails = userDetailsService.loadUserByUsername(request.email());
-        var token = jwtTokenProvider.generateToken(userDetails);
+        var token = jwtTokenProvider.generateToken(usuario.getId());
         return new LoginResponse(token, usuario.getEmail(), usuario.getNombre(), usuario.getRol().getCodigo());
     }
 }
