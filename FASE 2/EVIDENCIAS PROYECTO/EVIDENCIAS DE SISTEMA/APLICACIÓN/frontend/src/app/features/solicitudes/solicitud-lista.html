@@ -73,8 +73,13 @@
                           step="1"
                           inputmode="numeric"
                           [value]="cantidadEditada(s, d)"
+                          [attr.aria-invalid]="errorCantidad(s, d.productoId) ? 'true' : null"
+                          [attr.aria-describedby]="errorCantidad(s, d.productoId) ? 'error-entregada-' + s.id + '-' + d.productoId : null"
                           (change)="actualizarCantidad(s, d.productoId, $any($event.target).value)"
                         />
+                        @if (errorCantidad(s, d.productoId); as mensaje) {
+                          <small class="texto-error" role="alert" [id]="'error-entregada-' + s.id + '-' + d.productoId">{{ mensaje }}</small>
+                        }
                       </td>
                     </tr>
                   }
@@ -118,7 +123,7 @@
               <button
                 type="button"
                 class="w3-button w3-emerald w3-round"
-                [attr.aria-disabled]="guardandoId() === s.id"
+                [attr.aria-disabled]="guardandoId() === s.id || hayCantidadInvalida(s)"
                 (click)="aprobar(s)"
               >
                 {{ guardandoId() === s.id ? 'Procesando…' : 'Aprobar' }}
