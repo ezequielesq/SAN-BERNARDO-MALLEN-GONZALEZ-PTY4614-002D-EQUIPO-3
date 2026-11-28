@@ -132,4 +132,14 @@ class AccesoYRolesFlujoTest extends FlujoBase {
 
         assertThat(respuesta.estado()).isBetween(400, 499);
     }
+
+    @Test
+    @DisplayName("Seguridad: una ruta sin política asignada se deniega, también a quien tiene sesión")
+    void unaRutaSinPoliticaSeDeniegaPorDefecto() {
+        for (String ruta : List.of("/api/ruta-nueva", "/api/auth/otra-cosa", "/api/analitica-nueva")) {
+            assertThat(get(ruta, null).estado()).as("GET %s sin token", ruta).isEqualTo(401);
+            assertThat(get(ruta, tokenAdmin()).estado()).as("GET %s como admin", ruta).isEqualTo(403);
+            assertThat(get(ruta, bodeguero().token()).estado()).as("GET %s como bodeguero", ruta).isEqualTo(403);
+        }
+    }
 }
