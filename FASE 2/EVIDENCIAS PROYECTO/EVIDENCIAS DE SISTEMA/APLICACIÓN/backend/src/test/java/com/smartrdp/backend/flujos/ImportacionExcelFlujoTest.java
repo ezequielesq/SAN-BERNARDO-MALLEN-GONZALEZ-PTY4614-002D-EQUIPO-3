@@ -488,7 +488,116 @@ class ImportacionExcelFlujoTest extends FlujoBase {
                 .isEqualTo(403);
     }
 
+    // ================================================================== errores que no deben perderse (revisión 26-11)
+
+    @Test
+    @DisplayName("HU-200 Un «Perecible» ilegible sigue marcado al revalidar y no deja importar hasta elegir Sí o No")
+    void perecibleIlegibleSigueMarcadoAlRevalidar() {
+        Catalogo categoria = crearCategoriaPropia(false);
+        Catalogo unidad = crearUnidadPropia();
+        String sufijo = unico();
+        byte[] archivo = productosXlsx(List.of(fila(null, siguienteCodigo(), "Perecible dudoso " + sufijo,
+                categoria.nombre(), unidad.nombre(), "por confirmar", 5, 2, 10)));
+        var leidas = subirArchivo(PRODUCTOS_LEER, bodeguero().token(), "archivo", "productos.xlsx", archivo)
+                .esperando(200).json();
+        assertThat(errores(leidas.get(0))).containsKey("esPerecible");
+        JsonNode datos = leidas.get(0).path("datos");
+
+        // La vista previa reenvía la fila tal como la recibió: el error de lectura no puede desaparecer.
+        var revalidada = post("/api/productos/importar/validar", bodeguero().token(), objeto("filas", List.of(datos)))
+                .esperando(200).json();
+        assertThat(errores(revalidada.get(0))).containsKey("esPerecible");
+        assertThat(post("/api/productos/importar", bodeguero().token(), objeto("filas", List.of(datos))).estado())
+                .isEqualTo(422);
+        assertThat(productosConSufijo(sufijo)).isZero();
+
+        // Elegir Sí o No en esa celda resuelve el error y permite importar.
+        Map<String, Object> elegida = new HashMap<>();
+        datos.propertyNames().forEach(campo -> elegida.put(campo, valorDe(datos.get(campo))));
+        elegida.put("esPerecible", true);
+        var corregida = post("/api/productos/importar/validar", bodeguero().token(), objeto("filas", List.of(elegida)))
+                .esperando(200).json();
+        assertThat(errores(corregida.get(0))).isEmpty();
+        post("/api/productos/importar", bodeguero().token(), objeto("filas", List.of(elegida))).esperando(201);
+        assertThat(productoPorNombre("Perecible dudoso " + sufijo).path("esPerecible").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("HU-200 Dos unidades cuyos nombres solo difieren en un símbolo se resuelven cada una por su nombre exacto")
+    void unidadesQueSoloSeDiferencianEnUnSimboloNoSeConfunden() {
+        Catalogo categoria = crearCategoriaPropia(false);
+        String sufijo = unico();
+        Catalogo conEspacio = crearUnidadConNombre("Bolsa " + sufijo);
+        Catalogo conGuion = crearUnidadConNombre("Bolsa-" + sufijo);
+        byte[] archivo = productosXlsx(List.of(
+                fila(null, siguienteCodigo(), "Con espacio " + sufijo, categoria.nombre(), conEspacio.nombre(), "No", 5, 2, 10),
+                fila(null, siguienteCodigo(), "Con guion " + sufijo, categoria.nombre(), conGuion.nombre(), "No", 5, 2, 10),
+                fila(null, siguienteCodigo(), "Ambigua " + sufijo, categoria.nombre(), "BOLSA  " + sufijo, "No", 5, 2, 10)));
+
+        var leidas = subirArchivo(PRODUCTOS_LEER, bodeguero().token(), "archivo", "productos.xlsx", archivo)
+                .esperando(200).json();
+
+        Map<Integer, JsonNode> porFila = porFila(leidas);
+        assertThat(errores(porFila.get(2))).isEmpty();
+        assertThat(porFila.get(2).path("datos").path("unidadMedidaId").asLong()).isEqualTo(conEspacio.id());
+        assertThat(errores(porFila.get(3))).isEmpty();
+        assertThat(porFila.get(3).path("datos").path("unidadMedidaId").asLong()).isEqualTo(conGuion.id());
+        // Un nombre que no es exacto y encaja con las dos no se adivina: se pide escribir el de la lista.
+        assertThat(errores(porFila.get(4))).containsKey("unidadMedidaId");
+        assertThat(errores(porFila.get(4)).get("unidadMedidaId")).contains("más de una");
+    }
+
+    @Test
+    @DisplayName("HU-200 Dos categorías cuyos nombres solo difieren en un símbolo se resuelven cada una por su nombre exacto")
+    void categoriasQueSoloSeDiferencianEnUnSimboloNoSeConfunden() {
+        Catalogo unidad = crearUnidadPropia();
+        String sufijo = unico();
+        Catalogo conEspacio = crearCategoriaConNombre("Lacteo " + sufijo);
+        Catalogo conGuion = crearCategoriaConNombre("Lacteo-" + sufijo);
+        byte[] archivo = productosXlsx(List.of(
+                fila(null, siguienteCodigo(), "Cat espacio " + sufijo, conEspacio.nombre(), unidad.nombre(), "No", 5, 2, 10),
+                fila(null, siguienteCodigo(), "Cat guion " + sufijo, conGuion.nombre(), unidad.nombre(), "No", 5, 2, 10),
+                fila(null, siguienteCodigo(), "Cat ambigua " + sufijo, "LACTEO  " + sufijo, unidad.nombre(), "No", 5, 2, 10)));
+
+        var leidas = subirArchivo(PRODUCTOS_LEER, bodeguero().token(), "archivo", "productos.xlsx", archivo)
+                .esperando(200).json();
+
+        Map<Integer, JsonNode> porFila = porFila(leidas);
+        assertThat(porFila.get(2).path("datos").path("categoriaId").asLong()).isEqualTo(conEspacio.id());
+        assertThat(porFila.get(3).path("datos").path("categoriaId").asLong()).isEqualTo(conGuion.id());
+        assertThat(errores(porFila.get(4))).containsKey("categoriaId");
+        assertThat(errores(porFila.get(4)).get("categoriaId")).contains("más de una");
+    }
+
+    @Test
+    @DisplayName("HU-200 Un código de entrada que es el interno de un producto y el PTV de otro se rechaza como ambiguo")
+    void codigoDeEntradaAmbiguoEntreDosProductosSeRechaza() {
+        var porCodigo = crearProducto(false);
+        Catalogo conPtv = crearCategoriaPropia(true);
+        String nombrePtv = "Con PTV " + unico();
+        post("/api/productos", bodeguero().token(), objeto("codigoPtv", porCodigo.codigo(), "nombre", nombrePtv,
+                "categoriaId", conPtv.id(), "unidadMedidaId", crearUnidadPropia().id(), "esPerecible", false,
+                "stockMinimo", 5, "stockCritico", 2, "costoUnitario", 100)).esperando(201);
+        byte[] archivo = entradasXlsx(List.of(fila(porCodigo.codigo(), "LA-1", null, 3, null)));
+
+        var leidas = subirArchivo(ENTRADAS_LEER, bodeguero().token(), "archivo", "entradas.xlsx", archivo)
+                .esperando(200).json();
+
+        assertThat(errores(leidas.get(0))).containsOnlyKeys("codigo");
+        assertThat(errores(leidas.get(0)).get("codigo")).contains("dos productos");
+    }
+
     // ------------------------------------------------------------------ ayudantes
+
+    private Catalogo crearUnidadConNombre(String nombre) {
+        var r = post("/api/unidades-medida", bodeguero().token(), objeto("nombre", nombre)).esperando(201);
+        return new Catalogo(r.json().path("id").asLong(), nombre);
+    }
+
+    private Catalogo crearCategoriaConNombre(String nombre) {
+        var r = post("/api/categorias", bodeguero().token(), objeto("nombre", nombre)).esperando(201);
+        return new Catalogo(r.json().path("id").asLong(), nombre);
+    }
 
     private byte[] productosXlsx(List<List<Object>> filas) {
         byte[] plantilla = descargar("/api/productos/plantilla/xlsx", bodeguero().token()).esperando(200).bytes();

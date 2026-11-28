@@ -253,7 +253,7 @@ public class EntradaImportacionService {
                                                    Map<Integer, Map<String, String>> erroresDeLectura,
                                                    boolean exigirCosto,
                                                    boolean exigirProveedor) {
-        Map<String, Optional<Producto>> porCodigo = new HashMap<>();
+        Map<String, List<Producto>> porCodigo = new HashMap<>();
         Map<String, Optional<Proveedor>> porRut = new HashMap<>();
         List<FilaEntradaValidada> resultado = new ArrayList<>();
         for (int i = 0; i < filas.size(); i++) {
@@ -269,12 +269,17 @@ public class EntradaImportacionService {
             if (codigo == null) {
                 errores.putIfAbsent("codigo", "Ingresa el código del producto.");
             } else {
-                producto = porCodigo.computeIfAbsent(codigo.toUpperCase(Locale.ROOT), c -> buscarProducto(codigo))
-                        .orElse(null);
-                if (producto == null) {
+                List<Producto> candidatos = porCodigo.computeIfAbsent(codigo.toUpperCase(Locale.ROOT),
+                        c -> buscarProductos(codigo));
+                if (candidatos.isEmpty()) {
                     errores.putIfAbsent("codigo", "No existe un producto con ese código.");
-                } else if (!producto.isActivo()) {
-                    errores.putIfAbsent("codigo", "El producto está inactivo.");
+                } else if (candidatos.size() > 1) {
+                    errores.putIfAbsent("codigo", "El código corresponde a dos productos: «"
+                            + candidatos.get(0).getNombre() + "» y «" + candidatos.get(1).getNombre()
+                            + "». Corrige el código de uno de ellos para poder cargar la fila.");
+                } else {
+                    producto = candidatos.get(0);
+                    if (!producto.isActivo()) errores.putIfAbsent("codigo", "El producto está inactivo.");
                 }
             }
 
@@ -326,9 +331,16 @@ public class EntradaImportacionService {
         return resultado;
     }
 
-    /** Código PTV (sin distinguir mayúsculas) y, si no hay, código interno. */
-    private Optional<Producto> buscarProducto(String codigo) {
-        Optional<Producto> porPtv = productoRepository.findByCodigoPtvIgnoreCase(codigo);
-        return porPtv.isPresent() ? porPtv : productoRepository.findByCodigo(codigo);
+    /**
+     * Productos que usan el código, ya sea como PTV (sin distinguir mayúsculas) o como código interno. Si son
+     * dos, la fila es ambigua y no se adivina a cuál acreditar el stock.
+     */
+    private List<Producto> buscarProductos(String codigo) {
+        List<Producto> encontrados = new ArrayList<>();
+        productoRepository.findByCodigoPtvIgnoreCase(codigo).ifPresent(encontrados::add);
+        productoRepository.findByCodigo(codigo)
+                .filter(p -> encontrados.stream().noneMatch(e -> e.getId().equals(p.getId())))
+                .ifPresent(encontrados::add);
+        return encontrados;
     }
 }

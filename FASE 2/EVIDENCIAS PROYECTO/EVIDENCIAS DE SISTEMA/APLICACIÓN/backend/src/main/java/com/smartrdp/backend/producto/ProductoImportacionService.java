@@ -69,6 +69,8 @@ public class ProductoImportacionService {
         ETIQUETA_OBLIGATORIA.put("costo", "Costo unitario");
     }
 
+    private static final String ERROR_PERECIBLE = "Escribe Sí o No.";
+
     private static final Set<String> SI = Set.of("si", "s", "x", "true", "1", "yes", "y");
     private static final Set<String> NO = Set.of("no", "n", "false", "0");
 
@@ -192,10 +194,10 @@ public class ProductoImportacionService {
                         + ". Revisa que coincidan con la plantilla.");
             }
 
-            Map<String, Long> categorias = new HashMap<>();
-            categoriaRepository.findAll().forEach(c -> categorias.put(LectorExcel.clave(c.getNombre()), c.getId()));
-            Map<String, Long> unidades = new HashMap<>();
-            unidadMedidaRepository.findAll().forEach(u -> unidades.put(LectorExcel.clave(u.getNombre()), u.getId()));
+            Map<Long, String> categorias = new LinkedHashMap<>();
+            categoriaRepository.findAll().forEach(c -> categorias.put(c.getId(), c.getNombre()));
+            Map<Long, String> unidades = new LinkedHashMap<>();
+            unidadMedidaRepository.findAll().forEach(u -> unidades.put(u.getId(), u.getNombre()));
 
             List<FilaLeida> filas = new ArrayList<>();
             for (int r = filaEncabezado.getRowNum() + 1; r <= hoja.getLastRowNum(); r++) {
@@ -226,26 +228,16 @@ public class ProductoImportacionService {
         }
     }
 
-    private FilaLeida construirFila(int numero, Map<String, Object> celdas, Map<String, Long> categorias,
-                                    Map<String, Long> unidades) {
+    private FilaLeida construirFila(int numero, Map<String, Object> celdas, Map<Long, String> categorias,
+                                    Map<Long, String> unidades) {
         Map<String, String> errores = new LinkedHashMap<>();
 
         String categoriaTexto = LectorExcel.texto(celdas.get("categoria"));
-        Long categoriaId = null;
-        if (categoriaTexto != null) {
-            categoriaId = categorias.get(LectorExcel.clave(categoriaTexto));
-            if (categoriaId == null) {
-                errores.put("categoriaId", "No existe la categoría «" + categoriaTexto + "». Elige una de la lista.");
-            }
-        }
+        Long categoriaId = categoriaTexto == null ? null
+                : resolverNombre(categoriaTexto, categorias, "categoría", "categoriaId", errores);
         String unidadTexto = LectorExcel.texto(celdas.get("unidad"));
-        Long unidadId = null;
-        if (unidadTexto != null) {
-            unidadId = unidades.get(LectorExcel.clave(unidadTexto));
-            if (unidadId == null) {
-                errores.put("unidadMedidaId", "No existe la unidad «" + unidadTexto + "». Elige una de la lista.");
-            }
-        }
+        Long unidadId = unidadTexto == null ? null
+                : resolverNombre(unidadTexto, unidades, "unidad", "unidadMedidaId", errores);
 
         var datos = new FilaImportacion(
                 numero,
@@ -261,6 +253,27 @@ public class ProductoImportacionService {
                 LectorExcel.entero(celdas.get("stockCritico"), "stockCritico", errores),
                 LectorExcel.entero(celdas.get("costo"), "costoUnitario", errores));
         return new FilaLeida(datos, errores);
+    }
+
+    /**
+     * Busca el id de una categoría o unidad por el nombre que escribió la persona. Primero vale el nombre
+     * exacto (sin distinguir mayúsculas); si no hay, se acepta el que coincida sin tildes ni símbolos, pero solo
+     * si es uno: con varios no se adivina, porque el producto quedaría asociado a la opción equivocada.
+     */
+    private static Long resolverNombre(String texto, Map<Long, String> nombres, String tipo, String campo,
+                                       Map<String, String> errores) {
+        String buscado = texto.trim();
+        List<Long> exactos = nombres.entrySet().stream()
+                .filter(e -> e.getValue().trim().equalsIgnoreCase(buscado)).map(Map.Entry::getKey).toList();
+        if (exactos.size() == 1) return exactos.get(0);
+        String clave = LectorExcel.clave(texto);
+        List<Long> parecidos = nombres.entrySet().stream()
+                .filter(e -> LectorExcel.clave(e.getValue()).equals(clave)).map(Map.Entry::getKey).toList();
+        if (parecidos.size() == 1) return parecidos.get(0);
+        errores.put(campo, parecidos.isEmpty()
+                ? "No existe la " + tipo + " «" + texto + "». Elige una de la lista."
+                : "«" + texto + "» coincide con más de una " + tipo + ". Escribe el nombre exacto de la lista.");
+        return null;
     }
 
     // ───────────────────────────── Validación y alta ─────────────────────────────
@@ -297,6 +310,7 @@ public class ProductoImportacionService {
         for (FilaImportacion f : numeradas) {
             Map<String, String> deFila = new LinkedHashMap<>(erroresDeLectura.getOrDefault(f.fila(), Map.of()));
             productoService.diagnosticar(aSolicitud(f)).forEach(deFila::putIfAbsent);
+            if (f.esPerecible() == null) deFila.putIfAbsent("esPerecible", ERROR_PERECIBLE);
             errores.add(deFila);
         }
         marcarCodigosRepetidos(numeradas, errores);
@@ -330,18 +344,19 @@ public class ProductoImportacionService {
 
     private static ProductoRequest aSolicitud(FilaImportacion f) {
         return new ProductoRequest(f.codigoPtv(), f.codigo(), f.nombre(), f.categoriaId(), f.unidadMedidaId(),
-                f.esPerecible(), f.stockMinimo(), f.stockCritico(), f.costoUnitario());
+                Boolean.TRUE.equals(f.esPerecible()), f.stockMinimo(), f.stockCritico(), f.costoUnitario());
     }
 
     // ───────────────────────────── Celdas ─────────────────────────────
 
-    private static boolean perecible(Object valor, Map<String, String> errores) {
+    /** Vacío es No. Una celda ilegible devuelve nulo, para que el error no se pierda al revalidar la fila. */
+    private static Boolean perecible(Object valor, Map<String, String> errores) {
         if (valor == null) return false;
         if (valor instanceof Boolean b) return b;
         String normalizado = LectorExcel.clave(LectorExcel.texto(valor));
         if (normalizado.isEmpty() || NO.contains(normalizado)) return false;
         if (SI.contains(normalizado)) return true;
-        errores.put("esPerecible", "Escribe Sí o No.");
-        return false;
+        errores.put("esPerecible", ERROR_PERECIBLE);
+        return null;
     }
 }
