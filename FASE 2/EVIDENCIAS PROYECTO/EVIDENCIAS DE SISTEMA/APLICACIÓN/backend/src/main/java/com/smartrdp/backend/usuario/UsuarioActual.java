@@ -1,6 +1,7 @@
 package com.smartrdp.backend.usuario;
 
 import com.smartrdp.backend.exception.BusinessException;
+import com.smartrdp.backend.security.UsuarioAutenticado;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -19,7 +20,10 @@ public class UsuarioActual {
         if (auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal())) {
             return Optional.empty();
         }
-        return usuarioRepository.findByEmailAndActivoTrue(auth.getName());
+        if (auth.getPrincipal() instanceof UsuarioAutenticado autenticado) {
+            return usuarioRepository.findByIdAndActivoTrue(autenticado.getId());
+        }
+        return Optional.empty();
     }
 
     /** Para operaciones que exigen autor: el libro y la resolución de solicitudes no admiten autor nulo. */

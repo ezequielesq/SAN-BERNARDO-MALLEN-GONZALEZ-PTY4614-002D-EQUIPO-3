@@ -3,6 +3,7 @@ package com.smartrdp.backend.auditoria;
 import com.smartrdp.backend.movimiento.VistasInventario;
 import com.smartrdp.backend.producto.Producto;
 import com.smartrdp.backend.producto.ProductoRepository;
+import com.smartrdp.backend.solicitud.EstadoSolicitud;
 import com.smartrdp.backend.solicitud.Solicitud;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -69,13 +70,18 @@ public class AuditoriaService {
             RevisionType tipo = (RevisionType) row[2];
             LocalDateTime fecha = LocalDateTime.ofInstant(
                     Instant.ofEpochMilli(rev.getTimestamp()), ZoneId.systemDefault());
+            // Lo entregado y los productos agregados nacen al aprobar: una revisión anterior (el pedido recién
+            // creado, por ejemplo) solo conoce lo pedido y no debe mostrar el resultado de una decisión posterior.
+            boolean aprobada = solicitud.getEstado() != null
+                    && EstadoSolicitud.APROBADA.equals(solicitud.getEstado().getCodigo());
             List<RevisionDto.LineaRevisionDto> lineas = entregasPorSolicitud
                     .getOrDefault(solicitud.getId(), List.of()).stream()
+                    .filter(e -> aprobada || !e.agregado())
                     .map(e -> new RevisionDto.LineaRevisionDto(
                             e.productoId(),
                             nombres.get(e.productoId()),
                             e.cantidadSolicitada(),
-                            e.cantidadEntregada(),
+                            aprobada ? e.cantidadEntregada() : null,
                             e.agregado()))
                     .toList();
             return new RevisionDto(

@@ -20,6 +20,7 @@ import {
   ItemAprobado,
   Solicitud,
 } from './solicitud.modelo';
+import { claveCantidad, leerCantidad, tieneCantidadInvalida } from './cantidad-aprobada';
 import { SolicitudService } from './solicitud.service';
 
 type Vista = 'pendientes' | 'todas';
@@ -67,6 +68,8 @@ export class SolicitudLista {
   protected readonly tamanoPagina = signal(10);
   protected readonly expandidoId = signal<number | null>(null);
   protected readonly cantidadesEditadas = signal(new Map<string, number>());
+  /** Cantidades que el bodeguero escribió mal (vacías, decimales, negativas): bloquean la aprobación de su solicitud. */
+  protected readonly cantidadesInvalidas = signal(new Map<string, string>());
   protected readonly guardandoId = signal<number | null>(null);
   /** Productos que el bodeguero entregará además de lo pedido, por solicitud (solo estado local hasta aprobar). */
   protected readonly agregadosPorSolicitud = signal(new Map<number, ProductoAgregado[]>());
@@ -156,20 +159,31 @@ export class SolicitudLista {
     return estado.toLowerCase() as TipoEstado;
   }
 
-  private clave(solicitudId: number, productoId: number): string {
-    return `${solicitudId}:${productoId}`;
-  }
-
   protected cantidadEditada(s: Solicitud, detalle: DetalleSolicitud): number {
-    return this.cantidadesEditadas().get(this.clave(s.id, detalle.productoId)) ?? detalle.cantidadSolicitada;
+    return this.cantidadesEditadas().get(claveCantidad(s.id, detalle.productoId)) ?? detalle.cantidadSolicitada;
   }
 
   protected actualizarCantidad(s: Solicitud, productoId: number, valor: string): void {
-    const numero = Number(valor);
-    if (!Number.isInteger(numero) || numero < 0) return;
-    const mapa = new Map(this.cantidadesEditadas());
-    mapa.set(this.clave(s.id, productoId), numero);
-    this.cantidadesEditadas.set(mapa);
+    const clave = claveCantidad(s.id, productoId);
+    const lectura = leerCantidad(valor);
+    if ('error' in lectura) {
+      this.cantidadesInvalidas.update((m) => new Map(m).set(clave, lectura.error));
+      return;
+    }
+    this.cantidadesInvalidas.update((m) => {
+      const copia = new Map(m);
+      copia.delete(clave);
+      return copia;
+    });
+    this.cantidadesEditadas.update((m) => new Map(m).set(clave, lectura.valor));
+  }
+
+  protected errorCantidad(s: Solicitud, productoId: number): string | null {
+    return this.cantidadesInvalidas().get(claveCantidad(s.id, productoId)) ?? null;
+  }
+
+  protected hayCantidadInvalida(s: Solicitud): boolean {
+    return tieneCantidadInvalida(this.cantidadesInvalidas(), s.id);
   }
 
   protected agregadosDe(s: Solicitud): ProductoAgregado[] {
@@ -212,7 +226,7 @@ export class SolicitudLista {
   }
 
   protected aprobar(s: Solicitud): void {
-    if (this.guardandoId() !== null) return;
+    if (this.guardandoId() !== null || this.hayCantidadInvalida(s)) return;
     this.confirmacion
       .confirmar({
         titulo: `¿Aprobar solicitud #${s.id}?`,

@@ -65,7 +65,8 @@ public class SecurityConfig {
                         "/api/productos/**", "/api/movimientos/**",
                         "/api/solicitudes/**", "/api/eventos/**", "/api/proveedores/**").hasRole("BODEGUERO")
                 .requestMatchers("/api/analitica/**", "/api/auditoria/**").hasAnyRole("ADMIN", "BODEGUERO")
-                .anyRequest().authenticated()
+                // Una ruta nueva sin política explícita arriba queda cerrada hasta que se le asigne una.
+                .anyRequest().denyAll()
             )
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();

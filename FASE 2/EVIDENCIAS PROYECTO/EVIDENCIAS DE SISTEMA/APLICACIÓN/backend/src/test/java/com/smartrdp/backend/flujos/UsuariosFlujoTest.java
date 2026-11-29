@@ -193,6 +193,71 @@ class UsuariosFlujoTest extends FlujoBase {
         iniciarSesion(bodeguero.email(), "nueva-clave-1").esperando(200);
     }
 
+    @Test
+    @DisplayName("H1 Cambiar el correo de un bodeguero no cierra su sesión abierta: el token lo sigue identificando")
+    void cambiarElCorreoNoInvalidaLaSesionAbierta() {
+        Cuenta bodeguero = crearBodeguero();
+        String nuevoCorreo = "nuevo-" + unico() + "@pruebas.test";
+
+        put("/api/usuarios/" + bodeguero.id(), tokenAdmin(), objeto("nombre", bodeguero.nombre(),
+                "email", nuevoCorreo, "rol", "BODEGUERO")).esperando(200);
+
+        get("/api/productos", bodeguero.token()).esperando(200);
+    }
+
+    @Test
+    @DisplayName("H1 El correo que un bodeguero dejó libre y toma otra persona no le entrega la sesión del primero")
+    void unCorreoReutilizadoNoHeredaLaSesionDelAnterior() {
+        Cuenta original = crearBodeguero();
+        String nuevoCorreo = "nuevo-" + unico() + "@pruebas.test";
+        put("/api/usuarios/" + original.id(), tokenAdmin(), objeto("nombre", original.nombre(),
+                "email", nuevoCorreo, "rol", "BODEGUERO")).esperando(200);
+        // Otra persona queda con el correo que el primero ya no usa.
+        post("/api/usuarios", tokenAdmin(), objeto("nombre", "Reemplazo " + unico(), "email", original.email(),
+                "password", "otra-clave-1", "rol", "BODEGUERO")).esperando(201);
+
+        var producto = crearProducto(false);
+        post("/api/movimientos/entradas", original.token(), objeto("tipo", "COMPRA", "lineas",
+                java.util.List.of(lineaEntrada(producto.id(), 5, null, "H1-" + unico())))).esperando(201);
+
+        long loteId = get("/api/lotes?productoId=" + producto.id(), bodeguero().token()).esperando(200).json()
+                .get(0).path("id").asLong();
+        var trazabilidad = get("/api/lotes/" + loteId, bodeguero().token()).esperando(200).json().path("trazabilidad");
+        assertThat(trazabilidad.get(0).path("usuarioEmail").asText()).isEqualTo(nuevoCorreo);
+    }
+
+    @Test
+    @DisplayName("Seguridad: cambiar la contraseña cierra las sesiones abiertas, pero editar otros datos no")
+    void cambiarLaContrasenaCierraLasSesionesAbiertas() {
+        Cuenta bodeguero = crearBodeguero();
+
+        // Editar solo el nombre no toca la sesión.
+        put("/api/usuarios/" + bodeguero.id(), tokenAdmin(), objeto("nombre", "Otro nombre " + unico(),
+                "email", bodeguero.email(), "rol", "BODEGUERO")).esperando(200);
+        get("/api/productos", bodeguero.token()).esperando(200);
+
+        put("/api/usuarios/" + bodeguero.id(), tokenAdmin(), objeto("nombre", bodeguero.nombre(),
+                "email", bodeguero.email(), "rol", "BODEGUERO", "password", "nueva-clave-1")).esperando(200);
+
+        assertThat(get("/api/productos", bodeguero.token()).estado()).isEqualTo(401);
+        String nuevo = iniciarSesion(bodeguero.email(), "nueva-clave-1").esperando(200).json().path("token").asText();
+        get("/api/productos", nuevo).esperando(200);
+    }
+
+    @Test
+    @DisplayName("Seguridad: desactivar y reactivar a un usuario no devuelve la validez a su sesión anterior")
+    void reactivarNoDevuelveLaSesionAnterior() {
+        Cuenta bodeguero = crearBodeguero();
+
+        delete("/api/usuarios/" + bodeguero.id(), tokenAdmin()).esperando(204);
+        assertThat(get("/api/productos", bodeguero.token()).estado()).isEqualTo(401);
+        put("/api/usuarios/" + bodeguero.id() + "/reactivar", tokenAdmin(), null).esperando(204);
+
+        assertThat(get("/api/productos", bodeguero.token()).estado()).isEqualTo(401);
+        String nuevo = iniciarSesion(bodeguero.email(), bodeguero.clave()).esperando(200).json().path("token").asText();
+        get("/api/productos", nuevo).esperando(200);
+    }
+
     private static JsonNode usuarioPorId(JsonNode lista, long id) {
         for (JsonNode u : lista) {
             if (u.path("id").asLong() == id) return u;

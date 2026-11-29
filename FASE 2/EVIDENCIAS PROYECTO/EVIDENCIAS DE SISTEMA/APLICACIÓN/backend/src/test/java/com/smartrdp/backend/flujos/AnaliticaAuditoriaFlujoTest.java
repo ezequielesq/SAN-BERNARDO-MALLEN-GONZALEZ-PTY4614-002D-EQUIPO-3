@@ -186,17 +186,15 @@ class AnaliticaAuditoriaFlujoTest extends FlujoBase {
         var revisiones = revisionesDe(pedido, tokenAdmin());
         assertThat(revisiones).isNotEmpty();
         for (JsonNode revision : revisiones) {
-            JsonNode lineaX = lineaDe(revision, x.id());
-            assertThat(lineaX.path("productoNombre").asText()).isEqualTo(x.nombre());
-            assertThat(lineaX.path("cantidadSolicitada").asInt()).isEqualTo(4);
-            assertThat(lineaX.path("cantidadEntregada").asInt()).isEqualTo(4);
-            JsonNode lineaY = lineaDe(revision, y.id());
-            assertThat(lineaY.path("productoNombre").asText()).isEqualTo(y.nombre());
-            assertThat(lineaY.path("cantidadSolicitada").asInt()).isEqualTo(4);
-            assertThat(lineaY.path("cantidadEntregada").asInt()).isEqualTo(3);
+            assertThat(lineaDe(revision, x.id()).path("productoNombre").asText()).isEqualTo(x.nombre());
+            assertThat(lineaDe(revision, x.id()).path("cantidadSolicitada").asInt()).isEqualTo(4);
+            assertThat(lineaDe(revision, y.id()).path("productoNombre").asText()).isEqualTo(y.nombre());
+            assertThat(lineaDe(revision, y.id()).path("cantidadSolicitada").asInt()).isEqualTo(4);
         }
-        // La última revisión es la aprobación, hecha por el bodeguero, con fecha de hoy.
+        // La última revisión es la aprobación, hecha por el bodeguero, con fecha de hoy y lo entregado.
         JsonNode aprobacion = revisiones.get(0);
+        assertThat(lineaDe(aprobacion, x.id()).path("cantidadEntregada").asInt()).isEqualTo(4);
+        assertThat(lineaDe(aprobacion, y.id()).path("cantidadEntregada").asInt()).isEqualTo(3);
         assertThat(aprobacion.path("estadoSolicitud").asText()).isEqualTo("APROBADA");
         assertThat(aprobacion.path("usuarioEmail").asText()).isEqualTo(bodeguero.email());
         assertThat(aprobacion.path("fecha").asText()).startsWith(hoy().toString());
@@ -224,6 +222,31 @@ class AnaliticaAuditoriaFlujoTest extends FlujoBase {
                 tokenAdmin()).esperando(200).json();
         for (JsonNode r : antiguo) assertThat(r.path("solicitudId").asLong()).isNotEqualTo(pedido);
         assertThat(get("/api/auditoria/historial?desde=" + hoy() + "&hasta=" + hoy(), null).estado()).isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("HU-290 Una revisión pendiente no muestra lo que se entregó después ni los productos agregados al aprobar")
+    void revisionPendienteNoMuestraLoEntregadoDespues() {
+        Cuenta bodeguero = crearBodeguero();
+        Cuenta empleado = crearEmpleado();
+        var x = productoConStock(10);
+        var agregado = productoConStock(5);
+        long pedido = pedirOk(empleado, x.id(), 4);
+        aprobar(bodeguero, pedido, item(x.id(), 3), item(agregado.id(), 2)).esperando(200);
+
+        var revisiones = revisionesDe(pedido, tokenAdmin());
+
+        JsonNode aprobada = revisiones.get(0);
+        assertThat(aprobada.path("estadoSolicitud").asText()).isEqualTo("APROBADA");
+        assertThat(lineaDe(aprobada, x.id()).path("cantidadEntregada").asInt()).isEqualTo(3);
+        assertThat(lineaDe(aprobada, agregado.id()).path("agregado").asBoolean()).isTrue();
+        // La revisión de cuando se creó el pedido solo conoce lo pedido: nada entregado y sin el agregado.
+        JsonNode creada = revisiones.get(revisiones.size() - 1);
+        assertThat(creada.path("estadoSolicitud").asText()).isEqualTo("PENDIENTE");
+        assertThat(lineaDe(creada, x.id()).path("cantidadSolicitada").asInt()).isEqualTo(4);
+        assertThat(lineaDe(creada, x.id()).path("cantidadEntregada").isNull()).isTrue();
+        assertThat(creada.path("lineas").valueStream().map(l -> l.path("productoId").asLong()))
+                .doesNotContain(agregado.id());
     }
 
     @Test

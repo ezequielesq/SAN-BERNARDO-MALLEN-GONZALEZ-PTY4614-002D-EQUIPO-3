@@ -19,6 +19,7 @@ import { ConfirmacionService } from '../../shared/confirmar-dialogo/confirmacion
 import { Extractores, Orden, ordenar } from '../../shared/ordenamiento/orden';
 import { ThOrden } from '../../shared/ordenamiento/th-orden';
 import { Paginacion } from '../../shared/paginacion/paginacion';
+import { erroresDeLectura } from './entrada-importar-errores';
 import { FilaEntrada, FilaEntradaValidada, ImportacionEntradaRequest } from './movimiento.modelo';
 import { MovimientoService } from './movimiento.service';
 
@@ -187,7 +188,7 @@ export class EntradaImportar implements OnInit {
 
   ngOnInit(): void {
     this.filas.set(
-      this.filasIniciales().map((r) => ({ datos: r.datos, servidor: r.errores, lectura: { ...r.errores } })),
+      this.filasIniciales().map((r) => ({ datos: r.datos, servidor: r.errores, lectura: erroresDeLectura(r.errores) })),
     );
     this.reordenar();
   }

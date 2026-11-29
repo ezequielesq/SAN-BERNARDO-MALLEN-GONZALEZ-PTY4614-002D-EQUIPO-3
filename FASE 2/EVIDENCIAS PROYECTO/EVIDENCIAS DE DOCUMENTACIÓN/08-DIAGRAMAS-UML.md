@@ -312,7 +312,7 @@ flowchart LR
         SEC --> CTL --> SVC --> REP
     end
 
-    DB[("PostgreSQL<br/>base smartrdp<br/>esquema con Flyway (V1 a V5)")]
+    DB[("PostgreSQL<br/>base smartrdp<br/>esquema con Flyway (V1 a V6)")]
 
     SPA -- "HTTP y JSON,<br/>Authorization: Bearer" --> SEC
     REP -- "JDBC" --> DB
@@ -324,8 +324,8 @@ flowchart LR
 |---|---|---|
 | Estilo general | Cliente-servidor con SPA y API REST | Separa la interfaz de las reglas de negocio y deja el frontend reutilizable. |
 | Organización del backend | Monolito modular en capas, un paquete por dominio | Es simple de desplegar en el restaurante y suficiente para un equipo de tres personas. |
-| Seguridad | Autenticación con JWT sin estado y control de acceso por rol (RBAC) | El servidor no guarda sesiones y cada ruta declara qué roles la usan. |
-| Persistencia | JPA con Hibernate sobre PostgreSQL; auditoría con Envers; esquema versionado con Flyway (V4 agrega `productos_clave` y V5 agrega `proveedores`) | Trazabilidad de quién cambió qué y cuándo, sin código manual en la lógica de negocio; cada cambio de esquema queda como una migración. |
+| Seguridad | Autenticación con JWT sin estado y control de acceso por rol (RBAC) | El servidor no guarda sesiones y cada ruta declara qué roles la usan; las rutas sin regla se deniegan. El token lleva el id del usuario y su versión de sesión, así que cambiar el correo no lo afecta y cambiar la contraseña o desactivar la cuenta lo revoca. |
+| Persistencia | JPA con Hibernate sobre PostgreSQL; auditoría con Envers; esquema versionado con Flyway (V4 agrega `productos_clave`, V5 agrega `proveedores` y V6 agrega `usuarios.version_sesion`) | Trazabilidad de quién cambió qué y cuándo, sin código manual en la lógica de negocio; cada cambio de esquema queda como una migración. |
 | Despliegue | Local o en la red LAN del restaurante; el `docker-compose.yml` levanta PostgreSQL, el backend y el frontend (nginx) | Corresponde a la restricción de conectividad local del proyecto. La decisión final de infraestructura sigue pendiente con el cliente. |
 
 ## 7. Diagrama de componentes
@@ -391,7 +391,7 @@ Versión en imagen: [DIAGRAMA DE COMPONENTES.png](DIAGRAMA%20DE%20COMPONENTES.pn
 
 | Desde | Hacia | Interfaz | Detalle |
 |---|---|---|---|
-| Frontend (`core`) | Seguridad del backend | API REST sobre HTTP y JSON | Cada petición lleva `Authorization: Bearer <token JWT>`; el filtro valida el token y el rol antes de llegar al controlador. |
+| Frontend (`core`) | Seguridad del backend | API REST sobre HTTP y JSON | Cada petición lleva `Authorization: Bearer <token JWT>`; el filtro valida el token, comprueba que el usuario siga activo y que la versión de sesión coincida, y aplica el rol antes de llegar al controlador. |
 | Frontend (`features/analitica`) | `analitica` | API REST `/api/analitica/panel/*`, `/api/analitica/vencimientos` y `/api/analitica/exportar-movimientos` | Todos los bloques reciben el mismo filtro (fechas, agrupación, categoría, productos, persona y proveedor); la exportación devuelve un archivo `.xlsx` con esos filtros. Las listas largas usan el paginador compartido `app-paginacion` de `shared`. |
 | `analitica` | `movimiento`, `producto` y `usuario` | Llamadas a métodos dentro del mismo proceso | Lee el libro de movimientos y las vistas de inventario, los productos y los usuarios (solicitantes y usuario autenticado, dueño de sus productos clave). |
 | Frontend (`features/movimientos` y `features/administracion`) | `movimiento` y `catalogo` | API REST `/api/lotes` (solo lectura: lista con filtros y detalle con trazabilidad) y `/api/proveedores` | El servicio `ProveedorService` de `shared` consulta y mantiene los proveedores; el RUT se valida también en el cliente con el módulo 11. La lectura es para Administrador y Bodeguero; crear, editar, deshabilitar y reactivar un proveedor, solo para el Bodeguero. |

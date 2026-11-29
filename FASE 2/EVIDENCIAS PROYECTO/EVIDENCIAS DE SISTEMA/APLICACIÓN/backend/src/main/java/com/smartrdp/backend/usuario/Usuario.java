@@ -35,4 +35,13 @@ public class Usuario extends BaseEntity {
 
     @Column(name = "activo", nullable = false)
     private boolean activo = true;
+
+    /** Versión que llevan los tokens de este usuario; al subirla, los tokens anteriores dejan de valer. */
+    @NotAudited
+    @Column(name = "version_sesion", nullable = false)
+    private int versionSesion;
+
+    public void cerrarSesiones() {
+        versionSesion++;
+    }
 }

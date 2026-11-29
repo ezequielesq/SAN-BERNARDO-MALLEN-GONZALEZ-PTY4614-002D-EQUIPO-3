@@ -36,7 +36,8 @@ export interface FilaImportacion {
   unidadMedidaId: number | null;
   categoriaTexto: string | null;
   unidadTexto: string | null;
-  esPerecible: boolean;
+  /** Nulo cuando la celda del Excel era ilegible: hay que elegir Sí o No antes de poder importar. */
+  esPerecible: boolean | null;
   stockMinimo: number | null;
   stockCritico: number | null;
   costoUnitario: number | null;

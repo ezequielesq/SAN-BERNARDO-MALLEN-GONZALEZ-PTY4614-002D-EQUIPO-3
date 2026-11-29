@@ -145,6 +145,14 @@ Copia esa carpeta también a otro equipo o disco: un respaldo en la misma tarjet
 - Cargar la imagen no cambia los contenedores en marcha: el redeploy los recrea con la nueva. Habrá un corte de unos 90 segundos mientras arranca el backend.
 - Cada actualización deja la imagen anterior sin nombre. De vez en cuando, en la Raspberry: `docker image prune -f`.
 
+### Versión con sesiones revocables (migración V6)
+
+Esta versión agrega la migración **V6** (`usuarios.version_sesion`); Flyway la aplica sola al iniciar el backend nuevo. Haz el respaldo de la base antes de publicar, como en la sección siguiente.
+
+- **Todas las sesiones abiertas se cierran** al publicar: el token ahora identifica al usuario por su id y lleva una versión de sesión, y los emitidos antes no tienen ninguna. Cada administrador y bodeguero tendrá que iniciar sesión una vez más. Los empleados no se ven afectados, porque no usan token.
+- Desde esta versión, cambiar la contraseña de un usuario o desactivarlo cierra sus sesiones abiertas, aunque se reactive después.
+- Una ruta de la API sin regla de acceso asignada queda denegada; si agregas un endpoint nuevo, asígnale su rol en `SecurityConfig`.
+
 ### Versión con panel de analítica (migración V4)
 
 La versión con panel de analítica incluye la migración **V4** (`productos_clave`). **Antes de publicar en la Raspberry, haz un respaldo de la base** (`pg_dump`); Flyway aplicará V4 solo al iniciar el backend nuevo.
