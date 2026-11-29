@@ -1,13 +1,13 @@
 # Modelo de datos — Smart RDP
 
 > Proyecto de Título PTY4614-002D · Equipo 3 · Duoc UC, Sede San Bernardo
-> Versión: modelo vigente: libro de operaciones y movimientos, con productos clave del panel de analítica (V4) y proveedores en los lotes (V5) · 26-11-2026
+> Versión: modelo vigente: libro de operaciones y movimientos, con productos clave del panel de analítica (V4) y proveedores en los lotes (V5) y versión de sesión de los usuarios (V6) · 29-11-2026
 
 ## 1. Propósito y fuente
 
 Este documento describe el modelo de datos relacional de Smart RDP: el diagrama entidad-relación, el diccionario de datos de cada tabla y las reglas de integridad.
 
-**Fuente.** El esquema se define en `backend/src/main/resources/db/migration/` (migraciones de Flyway: `V1__esquema.sql`, `V2__blindaje_libro_y_catalogos.sql`, `V3__eventos.sql`, `V4__productos_clave.sql` y `V5__proveedores.sql`) y se contrastó con la base de desarrollo (PostgreSQL 18, base `smartrdp`) y con las entidades JPA del backend (`backend/src/main/java/com/smartrdp/backend`). Hibernate solo **valida** que las entidades coincidan con ese esquema (`spring.jpa.hibernate.ddl-auto=validate`); no crea ni modifica tablas. Las reglas de integridad que cruzan tablas las garantizan triggers de PostgreSQL definidos en la misma migración. Las tablas `eventos` (V3, una agenda) y `productos_clave` (V4, una preferencia de cada usuario para el panel de analítica) no son registros contables: no llevan triggers ni auditoría. La tabla `proveedores` (V5) es un mantenedor, como `categorias` (se deshabilita, no se borra); no lleva triggers propios ni auditoría. Su única relación es la columna opcional `lotes.proveedor_id`, que agrega la misma migración; como es DDL, el trigger que protege la inmutabilidad de los lotes (que vigila `UPDATE` y `DELETE`) no interviene.
+**Fuente.** El esquema se define en `backend/src/main/resources/db/migration/` (migraciones de Flyway: `V1__esquema.sql`, `V2__blindaje_libro_y_catalogos.sql`, `V3__eventos.sql`, `V4__productos_clave.sql`, `V5__proveedores.sql` y `V6__version_sesion.sql`) y se contrastó con la base de desarrollo (PostgreSQL 18, base `smartrdp`) y con las entidades JPA del backend (`backend/src/main/java/com/smartrdp/backend`). Hibernate solo **valida** que las entidades coincidan con ese esquema (`spring.jpa.hibernate.ddl-auto=validate`); no crea ni modifica tablas. Las reglas de integridad que cruzan tablas las garantizan triggers de PostgreSQL definidos en la misma migración. Las tablas `eventos` (V3, una agenda) y `productos_clave` (V4, una preferencia de cada usuario para el panel de analítica) no son registros contables: no llevan triggers ni auditoría. La tabla `proveedores` (V5) es un mantenedor, como `categorias` (se deshabilita, no se borra); no lleva triggers propios ni auditoría. Su única relación es la columna opcional `lotes.proveedor_id`, que agrega la misma migración; como es DDL, el trigger que protege la inmutabilidad de los lotes (que vigila `UPDATE` y `DELETE`) no interviene.
 
 **Cómo leer el diagrama.** La notación es de pata de gallo (crow's foot): `||` exactamente uno, `|o` cero o uno, `o{` cero o muchos, `|{` uno o muchos. Para no recargar el diagrama se omiten las columnas comunes `created_at` y `updated_at` (ver sección 3). El stock no es una columna de ninguna tabla: se calcula con vistas a partir del libro de operaciones y movimientos (ver 3.17).
 
@@ -246,6 +246,7 @@ Todas las tablas de negocio (no las de auditoría) heredan de `BaseEntity` estas
 | `email` | character varying(150) | No | Correo único (la base lo exige único y el backend lo compara sin distinguir mayúsculas). |
 | `password` | character varying(255) | No | Hash BCrypt de la contraseña. |
 | `activo` | boolean | No | `false` si el usuario se desactivó (no se borra). |
+| `version_sesion` | integer | No | Versión de sesión (migración `V6`, valor inicial 0). El token la lleva; cambiar la contraseña o desactivar al usuario la incrementa y los tokens anteriores dejan de valer. No se audita con Envers. |
 
 ### 3.8 `productos`
 
