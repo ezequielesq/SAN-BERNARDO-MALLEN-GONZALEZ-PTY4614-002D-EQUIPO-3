@@ -1,6 +1,6 @@
 # Despliegue en la Raspberry con Portainer
 
-Smart RDP corre en la Raspberry como dos stacks de Portainer (`db` y `smartrdp`; un tercero, `edge`, es opcional y hoy no se usa). El tráfico llega por un túnel de Cloudflare, así que no se abre ningún puerto del router. En producción la aplicación está en `https://bodega.ezsuarez.org`.
+El entorno de demostración de Smart RDP corre en la Raspberry como dos stacks de Portainer (`db` y `smartrdp`; un tercero, `edge`, es opcional y hoy no se usa). El tráfico llega por un túnel de Cloudflare, así que no se abre ningún puerto del router. La demostración está accesible en `https://bodega.ezsuarez.org`. La infraestructura definitiva de producción sigue por definir.
 
 ```
 Internet ─► Cloudflare Tunnel ─► smartrdp-frontend (nginx) ─► /api ─► smartrdp-backend ─► pg-central (PostgreSQL 18)
@@ -124,6 +124,8 @@ Abre el dominio, inicia sesión con el administrador y crea un producto. Si fall
 - `poblar-historial-demo.sql` carga 12 semanas de historial con fechas pasadas directo en una base **local** (no sirve para la Raspberry: allí no se toca la base por SQL). Se ejecuta con `psql -h localhost -U <usuario> -d smartrdp -v ON_ERROR_STOP=1 -f poblar-historial-demo.sql`; requiere un usuario con rol `BODEGUERO`, el esquema con la migración V5 (proveedores) y, si la categoría «Demo analítica» ya existe, se detiene sin tocar nada. Inserta los mismos 4 proveedores y asigna uno a cada lote de compra (solo la harina se compra a dos proveedores, y el de las semanas impares cobra un 7 % menos; los costos de los demás productos no cambian). Los empleados de ejemplo que crea no pueden iniciar sesión.
 
 ## Respaldo
+
+El [plan ACT-80](../../../EVIDENCIAS%20DE%20DOCUMENTACI%C3%93N/SMART_RDP_PLAN_DE_RECUPERACION_ANTE_DESASTRES_ACT-80.docx) documenta el ensayo de restauración del 29-11-2026 en desarrollo (sección 10). La validación operativa sigue pendiente. Falta verificar la copia externa y restaurar un volcado real del servidor desplegado (B1 y B2).
 
 `pg-backup` guarda un volcado de cada base en `/srv/backups/postgres` al arrancar y luego cada 24 horas, y borra los de más de 14 días. Para restaurar una base vacía:
 
